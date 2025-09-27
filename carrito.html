@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Carrito de Compras</title>
+  <link rel="stylesheet" href="css/styles.css"/>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet"/>
+  <style>
+    /* Pequeños estilos adicionales para el carrito y métodos */
+    .producto-carrito { display:flex; gap:16px; align-items:center; padding:12px; border-bottom:1px solid #eee; }
+    .producto-carrito img { width:80px; height:auto; border-radius:6px; }
+    .carrito-resumen { margin-top:20px; padding:12px; border-top:1px solid #ddd; }
+    .metodos-pago { display:flex; gap:16px; margin-top:12px; flex-wrap:wrap; }
+    .metodo { display:flex; flex-direction:column; align-items:center; cursor:pointer; padding:10px; border:1px solid #ccc; border-radius:8px; width:120px; transition:all .18s ease; background:#fff; }
+    .metodo img { width:80px; height:auto; margin-bottom:6px; }
+    .metodo-selected { border-color:#007bff; background:#e6f0ff; transform:translateY(-4px); box-shadow:0 6px 18px rgba(0,0,0,0.08); }
+
+    /* Modal QR */
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.45); display:none; align-items:center; justify-content:center; z-index:9999; }
+    .modal { width:320px; max-width:90%; background:#fff; border-radius:10px; padding:18px; box-shadow:0 12px 40px rgba(0,0,0,0.25); text-align:center; }
+    .modal h3 { margin:8px 0 6px; }
+    .qr-img { width:200px; height:200px; object-fit:contain; margin:10px auto; border-radius:6px; background:#f7f7f7; padding:8px; }
+    .modal .btn { margin:8px 6px; padding:10px 14px; border-radius:6px; cursor:pointer; border:none; }
+    .btn-confirm { background:#28a745; color:#fff; }
+    .btn-cancel { background:#ddd; color:#222; }
+
+    /* Notificación simple */
+    .toast { position:fixed; top:20px; right:20px; background:#333; color:#fff; padding:12px 16px; border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,0.15); opacity:0; transform:translateY(-8px); transition:all .25s ease; z-index:10000; }
+    .toast.show { opacity:1; transform:translateY(0); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1>Carrito de Compras</h1>
+      <nav><a href="catalogo.html">← Volver al Catálogo</a></nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="carrito-contenido"></div>
+
+    <div id="carrito-vacio" class="carrito-vacio" style="display:none;">
+      <h2>Tu carrito está vacío</h2>
+      <p>¡Agrega algunos productos desde nuestro catálogo!</p>
+      <a href="catalogo.html" class="btn-volver">Ver Productos</a>
+    </div>
+
+    <div id="carrito-resumen" class="carrito-resumen" style="display:none;">
+      <h3>Total: S/ <span id="total-precio">0.00</span></h3>
+
+      <h4>Selecciona un método de pago:</h4>
+      <div class="metodos-pago">
+        <div class="metodo" data-metodo="tarjeta">
+          <img src="https://upload.wikimedia.org/wikipedia/commons/0/04/Visa.svg" alt="Tarjeta">
+          <span>Tarjeta</span>
+        </div>
+        <div class="metodo" data-metodo="paypal">
+          <img src="https://upload.wikimedia.org/wikipedia/commons/b/b5/PayPal.svg" alt="PayPal">
+          <span>PayPal</span>
+        </div>
+        <div class="metodo" data-metodo="efectivo">
+          <img src="https://img.freepik.com/vector-premium/diseno-icono-dinero-efectivo_1692-61.jpg" alt="Efectivo">
+          <span>Efectivo</span>
+        </div>
+        <div class="metodo" data-metodo="yape">
+          <!-- QR placeholder icon -->
+          <img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR_bXJZxqCiABRTKm3FM7zK1Has_-tzvNhhEQ&s" alt="Yape (QR)">
+          <span>Yape (QR)</span>
+        </div>
+      </div>
+
+      <div style="margin-top:18px;">
+        <button class="btn-checkout" onclick="procederCompra()">Proceder al Pago</button>
+        <button class="btn-limpiar" onclick="limpiarCarritoCompleto()">Limpiar Carrito</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modal QR Yape -->
+  <div id="modal-qr" class="modal-overlay">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">Pago con Yape</h3>
+
+      <p id="modal-monto" style="margin-bottom:6px;">Monto: S/ 0.00</p>
+      <!-- QR falso -->
+      <img id="modal-qr-img" class="qr-img" src="https://img.freepik.com/vector-premium/diseno-icono-dinero-efectivo_1692-61.jpg" alt="QR Yape">
+      <p style="font-size:0.95rem; color:#333;">Escanea este código con Yape y confirma el pago. (Simulación)</p>
+      <div style="margin-top:10px;">
+        <button class="btn btn-confirm" onclick="confirmarPagoYape()">Confirmar pago</button>
+        <button class="btn btn-cancel" onclick="cerrarModal()">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast">Operación completada</div>
+
+  <script>
+    let metodoSeleccionado = null;
+
+    function cargarCarrito() {
+      const contenedor = document.getElementById("carrito-contenido");
+      const carrito = JSON.parse(localStorage.getItem("carrito")) || [];
+
+      if (carrito.length === 0) {
+        document.getElementById("carrito-vacio").style.display = "block";
+        document.getElementById("carrito-resumen").style.display = "none";
+        return;
+      }
+
+      document.getElementById("carrito-vacio").style.display = "none";
+      document.getElementById("carrito-resumen").style.display = "block";
+
+      contenedor.innerHTML = carrito.map(item => `
+        <div class="producto-carrito">
+          <img src="${item.imagen}" alt="${item.nombre}">
+          <div>
+            <h4>${item.nombre}</h4>
+            <p>Precio: S/ ${parseFloat(item.precio).toFixed(2)}</p>
+            <p>Cantidad: ${item.cantidad}</p>
+          </div>
+        </div>
+      `).join("");
+
+      const total = carrito.reduce((sum, item) => sum + item.precio * item.cantidad, 0);
+      document.getElementById("total-precio").textContent = total.toFixed(2);
+
+      // Set up método click handlers
+      document.querySelectorAll('.metodo').forEach(metodo => {
+        metodo.onclick = () => {
+          metodoSeleccionado = metodo.dataset.metodo;
+          document.querySelectorAll('.metodo').forEach(m => m.classList.remove('metodo-selected'));
+          metodo.classList.add('metodo-selected');
+        };
+      });
+    }
+
+    function limpiarCarritoCompleto() {
+      localStorage.removeItem("carrito");
+      showToast('Carrito vaciado');
+      setTimeout(cargarCarrito, 250);
+    }
+
+    function procederCompra() {
+      const carrito = JSON.parse(localStorage.getItem("carrito")) || [];
+      if (carrito.length === 0) return alert("Tu carrito está vacío.");
+
+      if (!metodoSeleccionado) {
+        return alert("Por favor selecciona un método de pago.");
+      }
+
+      const total = carrito.reduce((sum, item) => sum + item.precio * item.cantidad, 0);
+
+      if (metodoSeleccionado === 'yape') {
+        abrirModalYape(total);
+        return;
+      }
+
+      // Otros métodos - simulación directa
+      alert(`Compra simulada realizada ✅\nMétodo: ${metodoSeleccionado}\nTotal: S/ ${total.toFixed(2)}`);
+      localStorage.removeItem("carrito");
+      showToast('Pago simulado completado');
+      setTimeout(cargarCarrito, 300);
+    }
+
+    /* Modal Yape */
+    function abrirModalYape(total) {
+      document.getElementById('modal-monto').textContent = `Monto: S/ ${total.toFixed(2)}`;
+      // Puedes cambiar la imagen QR si quieres usar otra
+      // document.getElementById('modal-qr-img').src = 'URL_DE_TU_QR';
+      document.getElementById('modal-qr').style.display = 'flex';
+      // bloquear scroll
+      document.body.style.overflow = 'hidden';
+    }
+    function cerrarModal() {
+      document.getElementById('modal-qr').style.display = 'none';
+      document.body.style.overflow = '';
+    }
+    function confirmarPagoYape() {
+      // Simulamos que el usuario pagó escaneando el QR
+      cerrarModal();
+      localStorage.removeItem("carrito");
+      showToast('Pago por Yape confirmado (simulado)');
+      setTimeout(cargarCarrito, 400);
+    }
+
+    /* Toast util */
+    function showToast(text) {
+      const t = document.getElementById('toast');
+      t.textContent = text;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2500);
+    }
+
+    document.addEventListener("DOMContentLoaded", cargarCarrito);
+  </script>
+</body>
+</html>
